@@ -1394,7 +1394,8 @@ function drawOverlay(){
       ctx.strokeStyle=edge; ctx.globalAlpha=.6; ctx.lineWidth=1; ctx.stroke(); ctx.restore();
     };
     band(cl.zLo,1.1,1.0,'rgba(126,231,135,.08)','#7ee787');           // buy zone A (200w → ×1.1)
-    band(cl.zLo,1.0,0.72,'rgba(126,231,135,.05)','#2ea04366');        // buy zone B (deep value — bottoms pierce the 200w)
+    const cyP = r.advice && r.advice.cycle && r.advice.cycle.plan, bF = cyP ? (cyP.floor || cyP.stopMult || 0.72) : 0.72;   // Dec 2026: down to the stop
+    band(cl.zLo,1.0,bF,'rgba(126,231,135,.05)','#2ea04366');          // buy zone B (deep value — bottoms pierce the 200w)
     band(cl.ma200,2.4,1.85,'rgba(248,81,73,.07)','#f85149');          // euphoria sell zone
     ctx.save(); ctx.strokeStyle='#58a6ff'; ctx.setLineDash([6,4]); ctx.lineWidth=1.2; ctx.beginPath(); let st=false;
     for(let i=0;i<n;i+=stride){ const v=cl.trend[i]; if(!v||isNaN(v)) continue; const x=X(i),y=Y(v); if(x==null||y==null){st=false;continue;} if(!st){ctx.moveTo(x,y);st=true;} else ctx.lineTo(x,y); }
@@ -1405,7 +1406,7 @@ function drawOverlay(){
     const fz=(x)=> x>=1000 ? Math.round(x).toLocaleString() : pxFmt(x);   // ADA once read "BUY A 0–1"
     ctx.save(); ctx.font='10px system-ui';
     if(zv){ const y=Y(zv*1.05); if(y!=null){ ctx.fillStyle='#7ee787'; ctx.fillText('BUY A '+fz(zv)+'–'+fz(zv*1.1),rightX-150,y); }
-      const y2=Y(zv*0.86); if(y2!=null){ ctx.fillStyle='#2ea043'; ctx.fillText('BUY B (deep) '+fz(zv*0.72)+'–'+fz(zv),rightX-150,y2); } }
+      const y2=Y(zv*(1+bF)/2); if(y2!=null){ ctx.fillStyle='#2ea043'; ctx.fillText('BUY B (deep) '+fz(zv*bF)+'–'+fz(zv),rightX-150,y2); } }
     if(mv){ const y=Y(mv*2.1); if(y!=null){ ctx.fillStyle='#f85149'; ctx.fillText('SELL ½ ZONE '+fz(mv*1.85)+'–'+fz(mv*2.4),rightX-150,y); } }
     ctx.restore();
   }
@@ -1540,7 +1541,7 @@ function recalc(){
 }
 // what the selected system does, in one breath
 const STRAT_INFO = {
-  cycle: '<b>BTC Cycle (halving playbook)</b> — a <b>daily</b> system on every chart (4h shows exactly the trades 1d shows). BUY when ≥2 of {price at the 200-week MA, Mayer&lt;0.8, weekly RSI&lt;35} + a sweep-reclaim or 20-day breakout, while price is still above the deep-zone floor (0.72×200w). Accumulation is staged: 40% in zone A (200w→×1.1), 40% on a deep-zone recovery day (0.72–1.0×200w), the rest when price reclaims the 40-week MA; stop 0.65×200w. Or a trend entry after 5 days above the 40-week MA. <b>Half is sold in the red SELL ZONE</b> (first close ≥1.85× the 200-day MA, never below the entry); the rest exits on the Pi-Cycle top or 5 days under the 40-week MA. <b>Alts follow BTC\'s cycle:</b> they only buy while BTC is above its 40-week MA or in its own buy zone, and a trend hold is sold when BTC loses its 40-week MA. Rebuilt Oct 2026 — the old version showed impossible profits on alts (ADA 4h: 49 of 60 trades sold above the candle). 209 coins, full history: median drawdown −67% vs −98% holding; on the median alt it still loses a little (−7% vs −85% holding). See ALGORITHM.md.',
+  cycle: '<b>BTC Cycle (halving playbook)</b> — a <b>daily</b> system on every chart (4h shows exactly the trades 1d shows). BUY when ≥2 of {price at the 200-week MA, Mayer&lt;0.8, weekly RSI&lt;35} + a sweep-reclaim or 20-day breakout. Accumulation is staged: 40% in zone A (200w→×1.1), 40% on a recovery day under the 200-week MA (however deep), the rest when price reclaims the 40-week MA; stop 0.5×200w. <b>The program is held through bear rallies</b> until BTC closes above its last all-time high; only then does the 40-week exit apply. Or a trend entry after 5 days above the 40-week MA, but <b>not in the year after a cycle top</b> unless BTC has been back in its value zone. <b>Half is sold in the red SELL ZONE</b> (first close ≥1.85× the 200-day MA, never below the entry) or, on BTC, by the <b>halving clock</b> (16–20 months after a halving, on a close 15% under that window\'s high); the rest exits on the Pi-Cycle top or 5 days under the 40-week MA. <b>Alts follow BTC\'s cycle:</b> they only buy while BTC is above its 40-week MA or in its own buy zone, and a trend hold is sold when BTC loses its 40-week MA. Rewritten Dec 2026: it used to sell the bottom program in bear rallies (2026: at 64.9k), refuse prices under 0.72×200w and buy bear-rally breakouts. BTC 2014–2026: ×860 against ×664 with the old rules and ×118 holding, worst drop −40% (−53% before). See ALGORITHM.md.',
   tsmom: '<b>Trend Follow (CTA momentum)</b> — long while price closes above its 200-day average AND the 90-day return is positive; 100% in cash otherwise. Rides bull markets, sits out bears. Low win rate, huge winners — the core system of trend funds like AQR and Man AHL.',
   liqbrk: '<b>Liquidity Breakout</b> — a <b>swing</b> system that runs on 15m bars: it holds <b>~1–2 days</b> and takes ~6 trades/month, so it is <i>not</i> a day-trading setup. Buy-side liquidity (short stops + resting breakout orders) piles up above recent highs. When price <b>closes through the 2-day high on above-average volume, in an uptrend</b>, that pool gets taken and the move usually <b>continues</b> — so we join the raid instead of fading it. An entry also has to print <b>above the 149 MA of whichever timeframe you have selected</b> (149 bars of the chart on screen, not 149 days) — breakouts that fire while price is still under that average are skipped. The close must also clear that high by <b>≥1×ATR</b> — a decisive break, not a one-tick one (set Brk×ATR to 0 for the old behaviour). <b>Market gate:</b> new entries only while <b>BTC is above its 50-day MA</b>. Until Nov 2026 a coin up ≥50% in 30 days could still be bought in a weak market; those trades lost, so that exception is gone. <b>Half the position is sold at +3R</b> (3× the stop distance above entry); the other half stays on. Stop 4×ATR (scales with volatility, never a fixed %); we trail out on a close below the 1-day low. <b>Stop limit (Nov 2026):</b> when that stop would sit <b>more than 25% under the entry</b> the breakout is skipped — after a pump the ATR is so wide that the trade risks too much (the last one before this rule lost 41.7%). ZEC 15m net of fees (measured <i>before</i> the 149 MA filter was added, and on a 2-year bull window — see ALGORITHM.md): <b>WR 34%</b>, PF 2.7, +251% at 1% risk/trade, max drawdown <b>13%</b> — versus buy &amp; hold +1086% at <b>74%</b> drawdown, and only 24% time in market. <b>Why not day trading:</b> three genuine day-trade variants (intraday breakout, momentum pullback, squeeze expansion) were built and all lost to this — best PF 1.28 vs 2.66. At a 0.6% average move, the 0.2% round-trip fee eats 34% of every trade, and capping holds at 12h destroys the fat tail this edge depends on (its best trade ran +148%).',
   gold: '<b>Gold · clean trend (monthly)</b> — a long-term system for <b>gold</b>: XAUUSD, spot gold in dollars per ounce. Once a month, after the month\'s last daily close, it takes the <b>average</b> of that month\'s daily closes and asks two things about the last 9 months: did gold rise, and did it rise in a fairly straight line? The straightness is Kaufman\'s <b>efficiency ratio</b>: the 9-month move divided by every month\'s move added up. <b>Buy</b> when the 9-month change is up and efficiency ≥ 0.30; <b>sell</b> when the change turns down or efficiency falls under 0.15. No stop and no daily noise: one decision a month, ~1 trade every 2 years. Chosen from five candidates tested on 50 years of gold (rules picked on 1975–2000, judged on 2001–2026). 1975–2026: <b>+7.1%/yr with a −24% worst fall</b>, against +6.2%/yr and −62% for holding gold. It earns its keep by sitting out gold\'s long bear markets (1980–2001, 2011–15); in a bull market it makes <b>less</b> than holding: on XAUUSD\'s daily candles 2003–2026, ×5.6 against ×11.4 for holding, with a −31% worst fall against −45%. Choosing it opens <b>XAUUSD</b> (daily candles from 2003, Dukascopy; today\'s candle follows the live price) on 1d; 1w and 1M show the same trades, and picking another strategy brings back the chart you had before. PAXGUSDT works too. See ALGORITHM.md.',
@@ -1553,11 +1554,14 @@ function advisor(result){
   if(!ad){ el.textContent='—'; return; }
   const fmtP=(x)=> x>=100? Math.round(x).toLocaleString() : pxFmt(x);
   // the cycle sells its half in the SELL ZONE and, once trending, exits on the 40-week line — not a stop order
-  const cyA = ad.cycle, halfWhy = cyA ? 'sell zone' : '+3R', cyTrend = cyA && cyA.mode==='TREND';
+  const cyA = ad.cycle, cyTrend = cyA && cyA.mode==='TREND';
+  let halfWhy = cyA ? 'sell zone' : '+3R';
+  const cyHold = cyA && cyA.mode==='HOLD' && cyA.plan && cyA.plan.holdUntil;
 
   // ---- PLAIN ENGLISH FIRST: are we in, with how much, from where, up or down ----
   const pendX = result.trades.find(pendingExit);
   const open = pendX || result.trades.filter(t=>t.outcome==='open').slice(-1)[0];
+  if(cyA && open && open.scale && open.scale.clock) halfWhy = 'halving clock';   // BTC's half sold by the halving clock
   const pendE = open && pendingEntry(open);
   const investPct = Math.max(0, Math.min(100, +$('risk').value||100));
   const deployed = open ? investPct*(open.frac!=null?open.frac:1)*(open.remain!=null?open.remain:1) : 0;
@@ -1608,6 +1612,7 @@ function advisor(result){
       + `<div>Now <b>${fmtP(now)}</b> → <b class="${pl>=0?'up':'down'}">${pl>=0?'+':''}${pl.toFixed(1)}%</b> on this position</div>`
       + (open.scale ? `<div>Half already sold at <b>${fmtP(open.scale.px)}</b> (${halfWhy}) — riding the other half</div>` : '')
       + (gA ? gOpen : `<div style="color:var(--muted)">${cyTrend ? `Exit: 5 days under the 40-week line ≈ <b style="color:#f85149">${fmtP(0.97*cyA.plan.trendLine)}</b>`
+          : cyHold ? `Held through bear rallies until BTC closes above <b>${fmtP(cyA.plan.holdUntil)}</b> (its all-time high), then the 40-week exit applies · protective stop <b style="color:#f85149">${fmtP(open.stop)}</b>${stopPct}`
           : `Protective stop <b style="color:#f85149">${fmtP(open.stop)}</b>${stopPct}`}${open.tp?` · <span style="color:#3fb950">sell half at ${fmtP(open.tp)}</span> (${halfWhy})`:''}</div>`)
       + pendNote
       + `</div>`
@@ -1619,7 +1624,9 @@ function advisor(result){
   const stance = pendX ? '<b style="color:#e3c34c">EXIT PENDING</b> — the exit rule fires on the candle still forming; it counts at the close'
     : pendE ? '<b style="color:#e3c34c">BUY PENDING</b> — the entry rules fire on the candle still forming; it counts at the close'
     : ad.stance==='IN'
-    ? '<b style="color:#7ee787">INVESTED</b> — trend intact, stay with the position'
+    ? (cyA && (cyA.mode==='ACCUM' || cyA.mode==='HOLD')     // the Cycle's value program is held through the bear by design
+      ? '<b style="color:#7ee787">INVESTED</b> — the value program is held through the bear; the trend checks below do not end it'
+      : '<b style="color:#7ee787">INVESTED</b> — trend intact, stay with the position')
     : '<b style="color:#f85149">IN CASH</b> — no entry signal, capital protected';
   const sig = (ad.signals||[]).map(s=>`<div>${s.ok?'<span style="color:#7ee787">✔</span>':'<span style="color:#f85149">✘</span>'} ${s.name}</div>`).join('');
   const vol = `<div style="color:var(--muted)">Volatility ${(ad.volAnn*100).toFixed(0)}%/yr → suggested size ${(ad.alloc*100).toFixed(0)}% · panic z ${ad.z}</div>`;
@@ -1630,20 +1637,25 @@ function advisor(result){
     const cy=ad.cycle, p=cy.plan;
     const fpp=(x)=> x==null?'—':(x>=1000?Math.round(x).toLocaleString():pxFmt(x));
     const zoneCol = cy.zone>=2?'#7ee787':'var(--muted)';
+    const cyDay=(t)=> new Date(t*1000).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
     const filled = p&&p.fracNow>0 ? ` · <b>${Math.round(p.fracNow*100)}% deployed${p.avgNow?` @ avg ${fpp(p.avgNow)}`:''}</b>` : '';
     cyc = `<div style="margin-top:4px;border-top:1px solid var(--line);padding-top:4px">`
       + `<div>Mayer <b>${cy.mayer}</b> <span style="color:var(--muted)">(buy&lt;0.8 · euphoria&gt;2.4)</span></div>`
       + `<div>200-week MA <b class="${cy.d200w>=0?'up':'down'}">${cy.d200w>=0?'+':''}${cy.d200w}%</b> away · weekly RSI <b>${cy.wRSI}</b></div>`
       + `<div style="color:${zoneCol}">Buy-zone score <b>${cy.zone}/3</b>${cy.zone>=2?' — IN THE GENERATIONAL BUY ZONE':''}</div>`
-      + `<div style="color:var(--muted)">Pi-Cycle ratio ${cy.piRatio} (top risk at 1.00)${cy.mode?` · holding: ${cy.mode}`:''}</div>`
+      + `<div style="color:var(--muted)">Pi-Cycle ratio ${cy.piRatio} (top risk at 1.00)${cy.mode?` · ${({ACCUM:'accumulating the bottom program', HOLD:'holding the bottom program', TREND:'holding (trend rules)'})[cy.mode]||cy.mode}`:''}</div>`
       + (p?`<div style="margin-top:6px;padding:6px 8px;background:#161b22;border-radius:8px">`
         + `<div style="font-size:11px;letter-spacing:.5px;color:var(--muted);text-transform:uppercase">Deployment plan${filled}</div>`
         + `<div><span style="color:#7ee787">${p.alloc[0]}%</span> Buy A · ${fpp(p.aLo)}–${fpp(p.aHi)}</div>`
-        + `<div><span style="color:#2ea043">${p.alloc[1]}%</span> Buy B (deep) · ${fpp(p.bLo)}–${fpp(p.bHi)}</div>`
+        + `<div><span style="color:#2ea043">${p.alloc[1]}%</span> Buy B (deep) · ${p.deep ? `under ${fpp(p.bHi)}, however deep (down to the stop)` : `${fpp(p.bLo)}–${fpp(p.bHi)}`}</div>`
         + `<div><span style="color:#58a6ff">${p.alloc[2]}%</span> reserve → deploys on 40-week reclaim ≈ ${fpp(p.reserveTrig)}</div>`
         + `<div style="color:var(--muted)">Bullish case: B never fills → B + reserve BOTH deploy at the reclaim</div>`
-        + `<div style="margin-top:2px"><span style="color:#f85149">SL ${fpp(p.sl)}</span> (all tranches) · <span style="color:#3fb950">sell ½ at ${fpp(p.tpLo)}</span> (SELL ZONE, ${p.scaleAt||1.85}× 200-day)${p.scaled?' — done':''} · rest on Pi-Cycle or 5 days under the 40-week line</div>`
+        + `<div style="margin-top:2px"><span style="color:#f85149">SL ${fpp(p.sl)}</span> (all tranches${p.stopMult?`, ${p.stopMult}× the 200-week MA`:''}) · <span style="color:#3fb950">sell ½ at ${fpp(p.tpLo)}</span> (SELL ZONE, ${p.scaleAt||1.85}× 200-day)${p.scaled?' — done':''} · `
+        + (p.hold ? `the program is held through bear rallies until BTC closes above its all-time high${p.holdUntil?` (${fpp(p.holdUntil)})`:''}; then the rest exits on Pi-Cycle or 5 days under the 40-week line</div>`
+          : `rest on Pi-Cycle or 5 days under the 40-week line</div>`)
+        + (cy.clock ? `<div style="margin-top:2px;color:var(--muted)">Halving clock: ${cy.clock.active?'in its window now':'next window'} ${cyDay(cy.clock.from)} – ${cyDay(cy.clock.to)} (16–20 months after the halving, where the last three tops came): half is sold on a close 15% under that window's high${cy.clock.active?` (now <b>${fpp(cy.clock.line)}</b>)`:''}.</div>` : '')
         + `</div>`:'')
+      + (cy.top ? `<div style="margin-top:4px;color:var(--muted)">After the cycle top: no trend buy until BTC is back in its value zone, or ${cyDay(cy.top.until)} (a year on). Value-zone buys still count.</div>` : '')
       + (cy.btc && !cy.btc.self ? (cy.btc.missing
           ? `<div style="color:#f85149;margin-top:4px">BTC daily unavailable — this alt is NOT gated on BTC's cycle</div>`
           : `<div style="margin-top:4px">BTC's cycle (alts follow it): ${cy.btc.bull?'<span style="color:#7ee787">above its 40-week MA</span>':'<span style="color:#f85149">below its 40-week MA</span>'}`
@@ -2516,7 +2528,7 @@ function rdRank(){
 function rdDist(nx){
   const own = Math.max(0, nx.baseGap != null ? nx.baseGap : nx.gap);
   if(!nx.blocked.length) return Math.max(0, nx.gap);
-  if(nx.blocked.some((b)=>b.why === 'cool')) return 999;
+  if(nx.blocked.some((b)=>b.why === 'cool' || b.why === 'top')) return 999;
   const btc = nx.blocked.find((b)=>b.why === 'btc' || b.why === 'btcCycle');
   // the stop limit: the ATR must shrink (or price rise) by this much before 4×ATR fits inside the limit
   const st = nx.blocked.find((b)=>b.why === 'stop'), vol = st && st.max > 0 ? Math.max(0, (st.dist / st.max - 1) * 100) : 0;
@@ -2586,6 +2598,7 @@ function rdCard(x, i){
     else if(b.why === 'stop') line = `Too wild to buy: ${stTxt} (the stop is 4×ATR). It buys a ${closeW} above ${T} (${rdAway(nx.gap)}) once the coin has calmed down.`;
     else if(b.why === 'btcCycle') line = `BTC is below its own 40-week MA${btcAway}, and alts follow BTC's cycle, so there is no trend entry for now. Once BTC recovers, it buys after ${nx.need} ${cyW} closes above ${T} (${rdAway(nx.gap)}).`;
     else if(b.why === 'cool') line = `After a Pi-cycle top it waits for a close under the 40-week MA before it trades again (now ${pfFmt(nx.trig / 1.02)}).`;
+    else if(b.why === 'top') line = `After BTC's cycle top it buys no trend breakout until BTC is back in its value zone, or ${new Date(b.until*1000).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})} (a year on).`;
   } else if(x.strat === 'liqbrk'){
     const lbLen = (ad.lb || {}).maBarsLen || 149;
     const bind = nx.trig === L.brk ? 'the 2-day high plus 1×ATR' : (L.maBars != null && nx.trig === L.maBars) ? `the ${lbLen} MA of the ${x.tf} chart` : 'the 5-day average';

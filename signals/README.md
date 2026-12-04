@@ -17,7 +17,10 @@ Each message states its own strategy's exit, with today's levels:
   it skips a breakout whose stop would sit more than 25% under the entry.
 - Trend Follow: **no stop**. It sells on a close under the 200-day MA or under the close 90 days back.
 - Turtle: the stop (2×ATR) and the trail (a close below the 20-day low).
-- BTC Cycle: the tranche plan, the stop (0.65 × the 200-week MA) and the sell zone.
+- BTC Cycle: the tranche plan, the stop (0.5 × the 200-week MA since Dec 2026, was 0.65 ×) and the sell zone. A program
+  bought in the value zone is held through bear rallies until BTC closes above its old all-time high (the message names
+  that level); on BTC the halving clock can also sell half (16–20 months after a halving, on a close 15% under that
+  window's high).
 
 **What you can receive:**
 - **BUY** — a new position, with the exit lines above. Times are candle CLOSE times.
@@ -25,7 +28,7 @@ Each message states its own strategy's exit, with today's levels:
   4h BUYs **(trade)**. Only 42% of 2h buys become a 4h buy within 24h, and 37% of 4h buys come with no 2h
   warning, so 2h is a watch-this-coin note and 4h is the one to act on. A 4h BUY says whether a 2h buy
   preceded it — that combination was the strongest (2h buys a 4h buy followed averaged +4.9% vs +1.7%).
-- **TAKE HALF** — liqbrk: price reached entry + 3R; BTC Cycle: a close in the sell zone. Sell half there;
+- **TAKE HALF** — liqbrk: price reached entry + 3R; BTC Cycle: a close in the sell zone, or on BTC the halving clock. Sell half there;
   the other half stays on. Trend Follow and Turtle never sell half.
 - **SELL** — the position (or its remaining half) closed; the result counts both halves.
 - **OPEN TRADE** — sent once for a position the bot never announced: the coin was added while its strategy was
@@ -33,7 +36,10 @@ Each message states its own strategy's exit, with today's levels:
   1R of the entry (joining is then close to the system's own trade) or well past it. A trade entered on a candle that
   closed after the bot's previous run is not "old" — it comes as a normal BUY.
 - **Rules updated** — sent once per coin, only when a rules change flips that coin between long and
-  flat. No trade happened; the bot just re-read the position under the new rules.
+  flat. No trade happened; the bot just re-read the position under the new rules. Since Dec 2026 a coin the new
+  rules hold arrives as **OPEN TRADE … (rules updated)** instead, through the book's slot rules (a free slot and
+  price within 1R), so you can decide whether to join; without a slot it is still said once, as a note. Its journal
+  entry gets its own id (`…|2`) when the old rules' entry for the same candle is already closed.
   A position that was **opened under the old rules stays managed by them**: its TAKE HALF and SELL arrive
   as normal, and the new rules take over when it closes. Only if the old rules can no longer be replayed
   does the note say that the bot has stopped following that position; its slot is then freed.

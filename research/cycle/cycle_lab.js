@@ -1,7 +1,8 @@
 // `cycle` (BTC halving playbook) rebuilt with switches, so each fix can be measured on its own.
 //   node research/cycle/cycle_lab.js parity [1d|4h]        — lab, all switches off == the PRE-rebuild engine
 //                                                             (detector.js at 7a0ad64, read from git), trade-for-trade
-//   node research/cycle/cycle_lab.js parity-final [1d|4h]  — lab, SHIPPED switches == today's detector.js
+//   node research/cycle/cycle_lab.js parity-final [1d|4h]  — lab, SHIPPED switches == today's detector.js with the Dec 2026
+//                                                             switches off (OCT2026; research/cycle2/lab.js parity checks those)
 //   require('./cycle_lab.js') from cycle_report.js    — the study (RESULTS_cycle_2026-10.md)
 //
 // Engine semantics mirrored exactly from detector.js runQuant (cycle branch): day-denominated
@@ -208,9 +209,12 @@ function equity(c, ind, run, from) {
 
 module.exports = { load, indicators, simulate, equity, btcAlign, toDaily, onNative, FEE };
 
-// The shipped rules, as lab switches — detector.js must match these trade-for-trade (parity-final).
+// The shipped rules, as lab switches — detector.js must match these trade-for-trade (parity-final). They are the Oct 2026
+// rules: since the Dec 2026 rewrite (research/cycle2/) the engine replays them with its four new switches off (OCT2026).
 const SHIPPED = { fix: true, floor: 'skip', floor72: true, gate: 'both', btcExit: true, scaleAt: 1.85, scaleMinGain: 0 };
+const OCT2026 = { cycleHold: false, cycleWait: false, cycleDeep: false, cycleClock: false, cycleRsiCal: false };
 module.exports.SHIPPED = SHIPPED;
+module.exports.OCT2026 = OCT2026;
 
 if (require.main === module && process.argv[2] === 'parity-final') {
   const SMC = require('../../detector.js');
@@ -220,7 +224,7 @@ if (require.main === module && process.argv[2] === 'parity-final') {
   let bad = 0, total = 0;
   for (const coin of coins) {
     const c = load(coin, tf); if (!c) { console.log(coin, 'no data'); continue; }
-    const r = SMC.detectAll(c, { strategy: 'cycle', longOnly: true, btcD: coin === 'BTC' ? 'self' : B1 });
+    const r = SMC.detectAll(c, { strategy: 'cycle', longOnly: true, btcD: coin === 'BTC' ? 'self' : B1, ...OCT2026 });
     const d = tf === '1d' ? c : toDaily(c), ind = indicators(d);
     const o = coin === 'BTC' ? { ...SHIPPED, gate: null, btcExit: false } : { ...SHIPPED, btc: btcAlign(d, ind, B1, B1i) };
     const run = simulate(d, ind, o), nat = tf === '1d' ? run : onNative(c, d, run);
@@ -237,7 +241,7 @@ if (require.main === module && process.argv[2] === 'parity-final') {
     total++; if (!ok) bad++;
     console.log(`${coin.padEnd(5)} ${tf}: engine ${eng.length} trades, lab ${lab.length} — ${ok ? 'MATCH' : 'DIFF'}`);
   }
-  console.log(bad ? `${bad}/${total} DIFFER` : `ALL ${total} MATCH detector.js (shipped rules)`);
+  console.log(bad ? `${bad}/${total} DIFFER` : `ALL ${total} MATCH detector.js (the Oct 2026 rules)`);
 }
 
 // the engine as it was before the Oct 2026 rebuild, straight from git, so the "old" parity stays checkable

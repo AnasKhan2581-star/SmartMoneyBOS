@@ -8,6 +8,9 @@ bot. A result reaches `detector.js` only after the user approves it, and its rul
 
 | Folder | Question | Verdict |
 |---|---|---|
+| [`cycle2/`](cycle2/) | BTC Cycle has "a mistake": rewrite it and test BTC, ETH, SOL and BNB on 4h, 1d, 1w and 1M, at most five versions | **Shipped** (Dec 2026): hold the value program until BTC's old high, no trend buys after a top, a stop at 0.5 × the 200-week MA, and on BTC the halving clock. Better on BTC and ETH on every timeframe, BNB about level at a smaller drawdown, **SOL worse**. Also fixed: the weekly RSI moved with the data window, which would have flipped the bot's open positions weekly. [README](cycle2/README.md) |
+| [`reclaim/`](reclaim/) | The user's reclaim zone: a flush, a close back above the strong high, a buy at the first return to the flush's untouched bottom | **Not shipped.** No better than the same order at random times on 8 coins × 3m–1d, before costs; 1h on smaller coins is the only exception, and it lost in 2025–26. [README](reclaim/README.md) |
+| [`goldacc/`](goldacc/) | Gold accumulation: buy an uptrend's dips in tranches, stop from the average | **Research only.** 2020–26, never seen: about holding's money at a much smaller drawdown; the tranches add nothing. [README](goldacc/README.md) |
 | [`stocks/`](stocks/) | Four strategies for 50 US stocks and the 97 Indian stocks on the user's HalalVest page, each a daily context plus a chart trigger; which of hourly, daily and weekly charts works | **Backtest only.** Leaders (a monthly rotation into the strongest fifth, cash when the index is under its 200-day) is the strongest. US dips bounce, Indian stocks trend, and hourly charts add nothing. Both lists are today's picks, so every return is too high. [README](stocks/README.md) |
 | [`stopcap/`](stopcap/) | After INIT's −41.7% stop-out: is the Breakout rule's "leader" exception worth keeping, and should a stop have a maximum distance? | **Both changes shipped** (Nov 2026). The leader exception's trades lose, and trades with a stop over 30% away lose on all three coin sets. Shipped: no leader exception, and no buy when the stop would be more than 25% away. A tighter stop or a smaller buy on the same trades does less. |
 | [`weekgate/`](weekgate/) | Should the Breakout market filter be "BTC above the 9 MA on the weekly chart" instead of the 50-day average? | **Rejected.** It is nearly the same filter (they differ on 4% of candles) and slightly worse where they differ. The coin's own weekly 9 MA loses clearly. |
@@ -20,7 +23,7 @@ bot. A result reaches `detector.js` only after the user approves it, and its rul
 | [`gold/`](gold/) | A long-term gold strategy: five candidates over 50 years | **Shipped** as `gold` (the clean-trend rule). |
 | [`smcexit/`](smcexit/) | Take liqbrk's profit at buy-side liquidity or bearish FVGs instead of half at +3R? | **Rejected.** The shipped exit stays. |
 | [`tfcmp/`](tfcmp/) | 15m vs 4h on the 103-coin list, last 4 years | **4h stays.** On 15m liqbrk ends with ~23% less money. |
-| [`cycle/`](cycle/) | Why the BTC Cycle strategy showed impossible trades | **Bug fixed, rebuilt and shipped.** |
+| [`cycle/`](cycle/) | Why the BTC Cycle strategy showed impossible trades | **Bug fixed, rebuilt and shipped** (Oct 2026; rewritten in [`cycle2/`](cycle2/)). |
 | [`rank116/`](rank116/) | liqbrk 4h: the top 30 coins over two windows | A ranking, not a rule. |
 | [`v2/`](v2/) | Five other 4h swing strategies against liqbrk | **Keep liqbrk.** The best of the five (volume momentum) is a possible second signal. |
 | [`rotation/`](rotation/), [`daytrade/`](daytrade/) | Can Binance's next top gainers be seen coming? | **Rejected.** Rotation, volume-burst day trades and pre-burst setups all lose. |
@@ -58,5 +61,7 @@ The caches live in `research/cache/` (git-ignored, so a fresh clone has to fetch
 - **The 171 delisted or collapsed coins:** `node research/liqbrk15m/fetch15.js DIR=lb15dead <coins>` → `cache/lb15dead`.
 - **The alert list's 4h candles to now:** `node research/latelead/latelead_lab.js fetch` → `cache/latelead`.
 - **Gold:** `node research/gold/gold_lab.js` keeps its own cache in `cache/gold`.
+- **BTC Cycle (Dec 2026):** `NODE_USE_ENV_PROXY=1 node research/cycle2/data.js fetch` → `cache/cycle2` (Binance plus
+  CoinMetrics daily closes). The Oct 2026 lab (`cycle/cycle_lab.js`) reads `python research/fetch_klines.py 1d BTC ETH …`.
 - **Stocks (US and India):** `NODE_USE_ENV_PROXY=1 node research/stocks/fetch.js` → `cache/stocks` (Yahoo Finance; needs
   `query1.finance.yahoo.com` and `query2.finance.yahoo.com` on the network allowlist).

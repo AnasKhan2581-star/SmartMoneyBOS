@@ -33,6 +33,14 @@
     cyclePersist: 5, // cycle: days beyond the 40w band before a trend entry/exit confirms
     cycleScale: 1.85, // cycle: sell HALF at the first close ≥ n × the 200-day MA (the chart's SELL ZONE), only
                      // at or above the entry. 0 = off. 209 coins: drawdown better on 188, worse on 1 (ALGORITHM.md).
+    // cycle, Dec 2026 rewrite (ALGORITHM.md `cycle`, research/cycle2/). All five false = the Oct 2026 rules.
+    cycleHold: true,  // a value-zone program is held through bear rallies: the 40-week exit applies only once BTC closes
+                     // above its all-time high from before the program (or the half is sold); until then stop / Pi-cycle only
+    cycleWait: true,  // after a cycle top, no trend entry until BTC's value zone is seen again or 12 months have passed
+    cycleDeep: true,  // no 0.72 × 200w floor; the program stop is 0.5 × the 200-week MA (or −50% without one)
+    cycleClock: true, // BTC only: from 16 to 20 months after a halving, sell half on a close 15% under that window's high
+    cycleRsiCal: true, // the buy zone's weekly RSI is read on calendar weeks, so every window reads the same RSI on the same
+                     // day (false = every 7th candle from the first one: how the Oct 2026 engine read it; see cycleSignals)
     goldMonths: 9,   // gold: efficiency-ratio window in CALENDAR MONTHS of monthly-average closes (ALGORITHM.md `gold`)
     goldER: 0.3,     // gold: buy at efficiency ≥ this with the n-month change up; sell under half of it or on a down change
     volTarget: 0.3,  // advisor sizing suggestion: annualized vol target / realized vol, capped at 1
@@ -280,6 +288,9 @@
   // Seconds per candle, read from the first gap. A calendar month (28-31 days) counts as the average month, so a monthly
   // series reads the same day-counted lookbacks whichever month it starts in (Nov 2026, monthly in Compare).
   const MONTH_S = 2629746;
+  // Bitcoin's halvings (the cycle's clock). The 2028 date is an ESTIMATE (block 1,050,000 at ~10-minute blocks): update it
+  // when the halving happens. The halving clock reads the window 16–20 months after each one.
+  const HALVINGS = ['2012-11-28', '2016-07-09', '2020-05-11', '2024-04-20', '2028-04-15'].map((d) => Date.parse(d + 'T00:00:00Z') / 1000);
   function barDt(c) {
     const dt = c.length > 1 ? Math.max(60, c[1].time - c[0].time) : 86400;
     return dt >= 27 * 86400 && dt <= 32 * 86400 ? MONTH_S : dt;
@@ -304,6 +315,19 @@
   //    entries need BTC in its buy zone or above its 40-week MA, trend entries need BTC above it, and a trend
   //    position exits when BTC has closed cyclePersist days under 0.97 × its 40-week MA.
   //  • half is sold at the first close ≥ cycleScale × the 200-day MA (the chart's SELL ZONE), in profit.
+  // Dec 2026 rewrite (research/cycle2/, ALGORITHM.md; the switches below, all false = the Oct 2026 rules):
+  //  • cycleHold: a value-zone program is held through bear rallies. The 40-week reclaim deploys the reserve but no longer
+  //    hands the program to the trend exit; that waits for BTC to close above its all-time high from before the program
+  //    (or the half sold). 2026's program was sold at 64.9k on the first 40-week break, with BTC deep in its value zone.
+  //  • cycleWait: after a cycle top (Pi-cycle, a close in the SELL ZONE, or the exit of a position that saw a new all-time
+  //    high), no trend entry until BTC's value zone shows again or 12 months pass: no more bear-rally trend buys.
+  //  • cycleDeep: no floor at 0.72 × 200w (2015's bottom closed at 0.91 ×, 2022's at 0.66 ×, today 0.77 ×); the program
+  //    stop is 0.5 × the 200-week MA instead of 0.65 ×, or −50% without one.
+  //  • cycleClock (BTC): from 16 to 20 months after a halving (the last three tops: 17.2, 17.9, 17.5 months), half is sold
+  //    on the first close 15% under that window's highest close, in profit. The SELL ZONE stopped firing (Mayer at the
+  //    top 5.7 → 3.7 → 2.0 → 1.5 → 1.2): 2025's exit came at the 40-week break, 92.2k against a 124.7k top.
+  //  • cycleRsiCal: the buy zone's weekly RSI is sampled on calendar weeks, not every 7th candle from the first one, so a
+  //    window that slides a day (the bot's) reads the same history (cycleSignals).
   function dailyBars(c) {
     const out = [];
     for (let i = 0; i < c.length; i++) {
@@ -314,7 +338,7 @@
     return out;
   }
   // the playbook's signals on one series (day-denominated, so weekly bars work too)
-  function cycleSignals(d, persistDays) {
+  function cycleSignals(d, persistDays, cal) {
     const n = d.length, dt = barDt(d), bpd = 86400 / dt;
     const S = (days) => Math.max(2, Math.round(days * bpd));
     const closes = d.map((x) => x.close);
@@ -326,10 +350,24 @@
     const maL = sma(S(200)), ma111 = sma(S(111)), ma350 = sma(S(350)), ma280 = sma(S(280)), ma1400 = sma(S(1400));
     const step = Math.max(1, S(7)), wRSI = new Array(n).fill(NaN);
     let g = 0, ls = 0, k = 0, lastR = NaN;
-    for (let i = step; i < n; i += step) {
-      const ch = closes[i] - closes[i - step];
-      g = (g * 13 + Math.max(ch, 0)) / 14; ls = (ls * 13 + Math.max(-ch, 0)) / 14; k++;
-      if (k >= 14) lastR = 100 - 100 / (1 + (ls > 0 ? g / ls : 100));
+    const upd = (ch) => { g = (g * 13 + Math.max(ch, 0)) / 14; ls = (ls * 13 + Math.max(-ch, 0)) / 14; k++;
+      if (k >= 14) lastR = 100 - 100 / (1 + (ls > 0 ? g / ls : 100)); };
+    if (cal) {
+      // The RSI is sampled on the CALENDAR (Dec 2026, p.cycleRsiCal): at each week's last candle (weeks start Monday 00:00
+      // UTC, as Binance's), and on weekly / monthly series every `step`-th week / month counted from 1970. Counted from the
+      // series' first candle instead, the sampled days moved with the window: the bot, reading the last 3,000 days, would
+      // see BTC's open position change its entry date once a week (100 times in 400 days on BTC, 94 on BNB, under the Oct
+      // 2026 rules; research/cycle2/RESULTS_cycle2_2026-12.md, "What was wrong" 5).
+      const wk = (t) => Math.floor((t / 86400 + 3) / 7), mo = (t) => { const x = new Date(t * 1000); return x.getUTCFullYear() * 12 + x.getUTCMonth(); };
+      const sample = dt < 6 * 86400
+        ? (i) => (i < n - 1 ? wk(d[i + 1].time) !== wk(d[i].time) : new Date(d[i].time * 1000).getUTCDay() === 0)
+        : (i) => (dt < 27 * 86400 ? wk(d[i].time) : mo(d[i].time)) % step === 0;
+      for (let i = 0, prev = -1; i < n; i++) {
+        if (sample(i)) { if (prev >= 0) upd(closes[i] - closes[prev]); prev = i; }
+        wRSI[i] = lastR;
+      }
+    } else for (let i = step; i < n; i += step) {
+      upd(closes[i] - closes[i - step]);
       for (let j = i; j < Math.min(i + step, n); j++) wRSI[j] = lastR;
     }
     // sweep-reclaim of the prior ~4-month low (excluding the last 10 days), and the prior 20-day high
@@ -349,59 +387,99 @@
     const n = c.length, dt0 = n > 1 ? Math.max(60, c[1].time - c[0].time) : 86400;
     const days = dt0 < 86400 ? dailyBars(c)
       : c.map((x, i) => ({ time: x.time, open: x.open, high: x.high, low: x.low, close: x.close, first: i, last: i }));
-    const Z = cycleSignals(days, p.cyclePersist);
+    const Z = cycleSignals(days, p.cyclePersist, !!p.cycleRsiCal);
     const { closes: px, maL, ma280, ma1400, swp, h20, warm, persist, zone, pi } = Z;
     // BTC's own cycle state, read at the last BTC candle CLOSED by each day's close (nothing leaks forward)
     let B = null;
     const btcSelf = p.btcD === 'self', src = Array.isArray(p.btcD) && p.btcD.length > 1 ? p.btcD : null;
     if (src) {
-      const bd = (src[1].time - src[0].time) < 86400 ? dailyBars(src) : src, BZ = cycleSignals(bd, p.cyclePersist);
-      B = { bull: [], zone2: [], riskOff: [], ma: [], px: [] };
-      let dn = 0;
+      const bd = (src[1].time - src[0].time) < 86400 ? dailyBars(src) : src, BZ = cycleSignals(bd, p.cyclePersist, !!p.cycleRsiCal);
+      B = { bull: [], zone2: [], riskOff: [], ma: [], px: [], ath: [], hot: [] };
+      let dn = 0, mx = 0;
       const dnAt = bd.map((x, j) => (dn = x.close < 0.97 * BZ.ma280[j] ? dn + 1 : 0));
+      const athB = bd.map((x) => (mx = Math.max(mx, x.close)));      // BTC's all-time high close so far
+      const hotAt = p.cycleScale > 0 ? p.cycleScale : 1.85;
       for (let k = 0, j = -1; k < days.length; k++) {
         while (j + 1 < bd.length && barEnd(bd[j + 1].time, BZ.dt) <= barEnd(days[k].time, Z.dt)) j++;
         B.bull[k] = j >= 0 && bd[j].close > BZ.ma280[j];
         B.zone2[k] = j >= 0 && BZ.zone(j) >= 2;
         B.riskOff[k] = j >= 0 && dnAt[j] >= BZ.persist;
         B.ma[k] = j >= 0 ? BZ.ma280[j] : NaN; B.px[k] = j >= 0 ? bd[j].close : NaN;
+        B.ath[k] = j >= 0 ? athB[j] : NaN; B.hot[k] = j >= 0 && bd[j].close >= hotAt * BZ.maL[j];   // a close in BTC's SELL ZONE
       }
     }
     const scaleAt = p.cycleScale > 0 ? p.cycleScale : 0;
-    const progStop = (k) => (isFinite(ma1400[k]) ? 0.65 * ma1400[k] : px[k] * 0.72);   // no 200w yet → fixed −28%
+    // Dec 2026 rewrite (ALGORITHM.md `cycle`, research/cycle2/): four switches, plus cycleRsiCal in cycleSignals; all five
+    // false replays the Oct 2026 rules.
+    const hold = !!p.cycleHold, wait = !!p.cycleWait, deep = !!p.cycleDeep, clock = !!p.cycleClock && btcSelf;   // the clock is BTC's
+    const stopMult = deep ? 0.5 : 0.65, floor = deep ? 0 : 0.72;
+    const progStop = (k) => (isFinite(ma1400[k]) ? stopMult * ma1400[k] : px[k] * (deep ? 0.5 : 0.72));   // no 200w yet → −50% (was −28%)
+    // BTC's view, on this coin's days: BTC itself (or a coin with no BTC series) reads its own closes
+    const athOwn = []; { let m = 0; for (let k = 0; k < days.length; k++) athOwn[k] = m = Math.max(m, px[k]); }
+    const bAth = (k) => (B ? B.ath[k] : athOwn[k]), bPx = (k) => (B ? B.px[k] : px[k]);
+    const bZone = (k) => (B ? B.zone2[k] : zone(k) >= 2);
+    const hotAt = scaleAt || 1.85, bHot = (k) => (B ? B.hot[k] : px[k] >= hotAt * maL[k]);
+    const MONTH = 30.4375 * 86400, halvingOf = (t) => HALVINGS.filter((h) => h <= t).pop();
     const out = [];
     let pos = null, up = 0, dn = 0, cool = false, mode = null;
+    let topSeen = false, topAt = -Infinity, winHi = 0, winId = -1;      // cycleWait: the last top; cycleClock: its window
+    const markTop = (k) => { topSeen = true; topAt = days[k].time; };
     const fill = (k, w) => { pos.fills.push({ k, w, px: px[k] }); pos.inv += w / px[k]; pos.frac += w; pos.entry = pos.frac / pos.inv; };
-    const close = (k, exitPx, why) => { out.push(Object.assign(pos, { exitK: k, exitPx, why })); pos = null; mode = null; };
+    const close = (k, exitPx, why) => {
+      out.push(Object.assign(pos, { exitK: k, exitPx, why }));
+      if (wait && (why === 'PI-TOP' || pos.newAth)) markTop(k);    // a Pi-cycle top, or a position that saw a new all-time high
+      pos = null; mode = null;
+    };
     for (let k = warm; k < days.length; k++) {
       const x = px[k];
       up = x > ma280[k] * 1.02 ? up + 1 : 0; dn = x < ma280[k] * 0.97 ? dn + 1 : 0;
       if (cool && x < ma280[k]) cool = false;                       // the top has played out → normal rules
-      const zoneB = x < 0.97 * ma1400[k], underB = x < 0.72 * ma1400[k];
+      if (wait) {
+        // a top blocks trend entries until BTC's value zone shows again, or for 12 months (bears have lasted about a year)
+        if (bZone(k) || days[k].time - topAt > 365 * 86400) topSeen = false;
+        if (bHot(k)) markTop(k);                                    // a close in (BTC's) SELL ZONE
+        if (pos && bPx(k) > pos.athAt) pos.newAth = true;
+      }
+      // the halving clock (BTC): the window 16–20 months after a halving, and its highest close so far
+      let inWin = false;
+      if (clock) {
+        const t = days[k].time, h = halvingOf(t);
+        if (h && t >= h + 16 * MONTH && t <= h + 20 * MONTH) { inWin = true; if (winId !== h) { winId = h; winHi = 0; } winHi = Math.max(winHi, x); }
+      }
+      const zoneB = x < 0.97 * ma1400[k], underB = floor > 0 && x < floor * ma1400[k];
       if (pos) {
         if (pi(k)) { close(k, x, 'PI-TOP'); cool = true; continue; }
-        if (mode === 'ACCUM') {
-          // ZONE A = 200w → ×1.1, ZONE B = 0.72–1.0 × 200w: every real bottom PIERCES the 200w, so the program is
-          // 40% at A, 40% on a zone-B recovery day, the rest on the 40-week reclaim (bullish completion: whatever
-          // has not filled deploys there). Entry = equal-dollar (harmonic) average; stop 0.65 × 200w.
+        if (clock && inWin && !pos.scale && x <= 0.85 * winHi && x >= pos.entry && mode !== 'ACCUM') pos.scale = { k, px: x, w: 0.5, clock: true };
+        if (mode === 'ACCUM' || mode === 'HOLD') {
+          // ZONE A = 200w → ×1.1, ZONE B = under the 200w: the program is 40% at A, 40% on a zone-B recovery day, the rest
+          // on the 40-week reclaim (bullish completion: whatever has not filled deploys there). Entry = equal-dollar
+          // (harmonic) average. The stop is checked on the day's low before any buy.
           if (days[k].low <= pos.stop) { close(k, Math.min(days[k].open, pos.stop), 'STOP'); continue; }
-          if (!pos.t2 && zoneB && !underB && (swp[k] || x > px[k - 1])) {
-            fill(k, 0.4); pos.t2 = true;
-            const s = progStop(k); if (s < x) pos.stop = s;
+          if (mode === 'ACCUM') {
+            if (!pos.t2 && zoneB && !underB && (swp[k] || x > px[k - 1])) {
+              fill(k, 0.4); pos.t2 = true;
+              const s = progStop(k); if (s < x) pos.stop = s;
+            }
+            if (x > ma280[k]) { if (pos.frac < 1) fill(k, 1 - pos.frac); mode = hold ? 'HOLD' : 'TREND'; }
           }
-          if (x > ma280[k]) { if (pos.frac < 1) fill(k, 1 - pos.frac); mode = 'TREND'; }
+          if (mode === 'HOLD') {
+            // held through bear rallies; the new bull is confirmed once BTC closes above its all-time high from before the
+            // program, or the half is sold in the SELL ZONE: then the trend exit takes over
+            if (scaleAt && !pos.scale && x >= scaleAt * maL[k] && x >= pos.entry) pos.scale = { k, px: x, w: 0.5 };
+            if (pos.scale || bPx(k) > pos.athAt) mode = 'TREND';
+          }
         } else if (scaleAt && !pos.scale && x >= scaleAt * maL[k] && x >= pos.entry) pos.scale = { k, px: x, w: 0.5 };
         else if (dn >= persist) close(k, x, 'TREND');
         else if (B && B.riskOff[k]) close(k, x, 'BTC-BEAR');
       } else if (zone(k) >= 2 && (swp[k] || x > h20[k]) && (!B || B.bull[k] || B.zone2[k])) {
         // BUY ZONE = ≥2 of {price < 1.1 × 200w, Mayer < 0.8, weekly RSI < 35} + a sweep-reclaim or 20-day breakout
         const stop = progStop(k);
-        if ((isFinite(ma1400[k]) && underB) || stop >= x) continue;   // under zone B: outside the playbook, wait
-        pos = { fills: [], inv: 0, frac: 0, entry: x, stop, k0: k, t2: zoneB, scale: null };
+        if ((isFinite(ma1400[k]) && underB) || stop >= x) continue;   // (Oct 2026 rules) under zone B's floor: wait
+        pos = { fills: [], inv: 0, frac: 0, entry: x, stop, k0: k, t2: zoneB, scale: null, athAt: bAth(k) };
         fill(k, zoneB ? 0.8 : 0.4);                                    // straight into the deep zone = A + B at once
         mode = 'ACCUM';
-      } else if (!cool && up >= persist && (!B || B.bull[k])) {
-        pos = { fills: [], inv: 0, frac: 0, entry: x, stop: ma280[k] * 0.97, k0: k, scale: null };
+      } else if (!cool && !topSeen && up >= persist && (!B || B.bull[k])) {
+        pos = { fills: [], inv: 0, frac: 0, entry: x, stop: ma280[k] * 0.97, k0: k, scale: null, athAt: bAth(k) };
         fill(k, 1);
         mode = 'TREND';
       }
@@ -413,7 +491,7 @@
       if (!open && t.why === 'STOP') {
         for (let j = days[t.exitK].first; j <= days[t.exitK].last; j++) if (c[j].low <= t.stop) { exitIdx = j; rest = Math.min(c[j].open, t.stop); break; }
       }
-      const scale = t.scale ? { idx: days[t.scale.k].last, px: t.scale.px, w: t.scale.w } : null;
+      const scale = t.scale ? { idx: days[t.scale.k].last, px: t.scale.px, w: t.scale.w, ...(t.scale.clock ? { clock: true } : {}) } : null;
       const exit = scale ? scale.w * scale.px + (1 - scale.w) * rest : rest;
       const risk0 = t.entry - t.stop, rMult = risk0 > 0 ? (exit - t.entry) / risk0 : exit / t.entry - 1;
       const live = scaleAt ? scaleAt * maL[K] : null;
@@ -433,11 +511,24 @@
     const adv = { mayer: +(x / maL[K]).toFixed(2), d200w: +((x / ma1400[K] - 1) * 100).toFixed(1),
       wRSI: +(Z.wRSI[K] || 0).toFixed(0), zone: zone(K), piRatio: +(Z.ma111[K] / (2 * Z.ma350[K])).toFixed(2),
       mode, cooldown: cool,
-      // the live deployment schedule (institutional ladder), all prices as of the last close
-      plan: { aLo: ma1400[K], aHi: 1.1 * ma1400[K], bLo: 0.72 * ma1400[K], bHi: ma1400[K],
-        reserveTrig: ma280[K] * 1.02, sl: 0.65 * ma1400[K], tpLo: scaleAt ? scaleAt * maL[K] : 1.85 * maL[K], tpHi: 2.4 * maL[K],
+      // the live deployment schedule (institutional ladder), all prices as of the last close. Zone B runs from the 200w
+      // down to the stop (the Oct 2026 rules had a floor at 0.72 × 200w); `sl` is the open program's own stop, else
+      // today's level for a new one. `holdUntil`: in HOLD, BTC's all-time high close that confirms the new bull.
+      plan: { aLo: ma1400[K], aHi: 1.1 * ma1400[K], bLo: (floor || stopMult) * ma1400[K], bHi: ma1400[K],
+        reserveTrig: ma280[K] * 1.02, sl: pos && (mode === 'ACCUM' || mode === 'HOLD') ? pos.stop : stopMult * ma1400[K],
+        tpLo: scaleAt ? scaleAt * maL[K] : 1.85 * maL[K], tpHi: 2.4 * maL[K],
         alloc: [40, 40, 20], fracNow: pos ? pos.frac : 0, avgNow: pos ? pos.entry : null, scaled: !!(pos && pos.scale),
-        trendLine: ma280[K], scaleAt },
+        trendLine: ma280[K], scaleAt, deep, floor, stopMult, hold,
+        holdUntil: pos && mode === 'HOLD' ? pos.athAt : null },
+      // cycleWait: a top blocks trend entries until BTC's value zone shows again or this date (seconds)
+      top: wait && topSeen ? { at: topAt, until: topAt + 365 * 86400 } : null,
+      // cycleClock (BTC): the halving window now or next, and while inside it the line a close must stay above
+      clock: clock ? (() => {
+        const t = days[K].time, h = halvingOf(t), cur = h && t <= h + 20 * MONTH ? h : HALVINGS.find((v) => v > t);
+        if (!cur) return null;
+        const from = cur + 16 * MONTH, to = cur + 20 * MONTH, active = t >= from && t <= to;
+        return { halving: cur, from, to, active, hi: active ? winHi : null, line: active ? 0.85 * winHi : null };
+      })() : null,
       btc: btcSelf ? { self: true } : B ? { bull: B.bull[K], zone2: B.zone2[K], riskOff: B.riskOff[K] } : { missing: true } };
     // NEXT ENTRY (the Portfolio's radar; same shape as runQuant's advice.next): in the buy zone (≥ 2 of the 3 value signs,
     // not under zone B, BTC bull or in its own zone) a close above the 20-day high starts the tranche program; otherwise
@@ -446,7 +537,7 @@
     adv.next = null;
     if (!pos || pos.k0 === K) {
       const pct = (t) => (isFinite(t) && x > 0) ? +((t / x - 1) * 100).toFixed(2) : null, entered = !!pos;
-      const zK = zone(K), btcZ = !B || B.bull[K] || B.zone2[K], under = isFinite(ma1400[K]) && x < 0.72 * ma1400[K];
+      const zK = zone(K), btcZ = !B || B.bull[K] || B.zone2[K], under = floor > 0 && isFinite(ma1400[K]) && x < floor * ma1400[K];
       if (zK >= 2 && btcZ && !under) {
         adv.next = { path: 'zone', trig: h20[K], gap: pct(h20[K]), run: 0, need: 1, unit: 'day', blocked: [], entered, zone: zK,
           conds: [{ name: `In the buy zone (${zK} of 3 value signs)`, ok: true },
@@ -456,11 +547,13 @@
         const T = 1.02 * ma280[K], blocked = [];
         if (cool) blocked.push({ why: 'cool' });
         if (B && !B.bull[K]) blocked.push({ why: 'btcCycle', btcGap: isFinite(B.ma[K] / B.px[K]) ? +((B.ma[K] / B.px[K] - 1) * 100).toFixed(2) : null });
+        if (wait && topSeen) blocked.push({ why: 'top', until: topAt + 365 * 86400 });
         adv.next = { path: 'trend', trig: T, gap: pct(T), run: up, need: persist, unit: 'day', blocked, entered, zone: zK,
           conds: [{ name: 'Close above 1.02 × the 40-week MA', ok: x > T },
                   { name: Z.dt >= 6 * 86400 ? `${persist} ${Z.dt >= 27 * 86400 ? 'monthly' : 'weekly'} closes in a row above it` : `${p.cyclePersist} daily closes in a row above it`, ok: up >= persist },
                   ...(B ? [{ name: 'BTC above its own 40-week MA', ok: !!B.bull[K] }] : []),
-                  ...(cool ? [{ name: 'Pi-cycle top cooldown over (a close under the 40-week MA)', ok: false }] : [])] };
+                  ...(cool ? [{ name: 'Pi-cycle top cooldown over (a close under the 40-week MA)', ok: false }] : []),
+                  ...(wait && topSeen ? [{ name: `After the cycle top: BTC back in its value zone, or 12 months on (${new Date((topAt + 365 * 86400) * 1000).toISOString().slice(0, 10)})`, ok: false }] : [])] };
       }
     }
     return { trades, lines, adv };

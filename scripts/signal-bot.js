@@ -34,8 +34,12 @@
  *     the web page turns them into dollars from a capital figure kept in the browser.
  *
  *  4. A RULES CHANGE re-baselines. State carries the rules version; when it differs, the new
- *     rules' view is recorded, and if it disagrees with what the old rules said (long vs flat)
- *     you get one "rules updated" note instead of a fake BUY or SELL.
+ *     rules' view is recorded. An old position the new rules do not hold is released with one
+ *     "rules updated" note instead of a fake SELL; a position the new rules hold that the old ones
+ *     did not is announced like any first sighting (OPEN TRADE, marked "rules updated", through
+ *     the book's slot rules), never as a fake BUY. When its journal id already belongs to a closed
+ *     entry (the same entry candle, sold under the old rules) it is filed under that id + "|2",
+ *     kept in state as `jid`, so the closed record is never overwritten.
  *     A POSITION OPENED UNDER THE OLD RULES IS STILL MANAGED TO ITS EXIT BY THEM (LEGACY below):
  *     the entry rules changed, the position is real money, so its TAKE HALF and SELL arrive as
  *     normal and the new rules take over when it closes. Only when the old rules cannot be
@@ -90,11 +94,13 @@ const TF_MS = { '15m': 9e5, '30m': 18e5, '1h': 36e5, '2h': 72e5, '4h': 144e5, '1
 const minBarsOf = (tf) => (tf === '1M' ? 24 : (TF_MS[tf] || 864e5) >= 6048e5 ? 60 : 300);
 // bump a strategy's entry when ITS trading rules change, so stored positions are re-read under the new rules
 // (note 4). Per strategy, so a change to one never makes every alert of another re-baseline.
-const RULES = { liqbrk: 'liqbrk-2026-11-btc50-maxstop25-scale3R', cycle: 'cycle-2026-10-daily-btcled-half1.85' };
+const RULES = { liqbrk: 'liqbrk-2026-11-btc50-maxstop25-scale3R', cycle: 'cycle-2026-12-hold-wait-deep-clock' };
 const rulesOf = (strat) => RULES[strat] || strat;
 // Earlier rule sets the engine can still replay: the rules id a stored position carries -> the engine params that bring
 // those rules back. A position opened under one of them is read with it until it closes (note 4).
-const LEGACY = { 'liqbrk-2026-10-btc50-lead50-scale3R': { lbLeadPump: 0.5, lbMaxStop: 0 } };
+const LEGACY = { 'liqbrk-2026-10-btc50-lead50-scale3R': { lbLeadPump: 0.5, lbMaxStop: 0 },
+  // the cycle before its Dec 2026 rewrite (no position was open under it at the switch; kept for any opened since)
+  'cycle-2026-10-daily-btcled-half1.85': { cycleHold: false, cycleWait: false, cycleDeep: false, cycleClock: false, cycleRsiCal: false } };
 // Fallback only, for a state file with no _meta.lastRun yet. The real "fresh" test uses the time of the
 // previous persisted run, because GitHub's scheduler runs late and irregularly (measured Oct 2026: a
 // 2-hourly cron actually fired every 5-6 hours), so "the latest N candles" is not a safe proxy.
@@ -147,6 +153,7 @@ function syntheticKlines(symbol, n, drift) {
 const fmtPx = (x) => x == null || !isFinite(x) ? '—'
   : x >= 1000 ? Math.round(x).toLocaleString() : x >= 1 ? x.toFixed(2) : x >= 0.01 ? x.toFixed(4) : x.toPrecision(3);
 const fmtDay = (sec) => new Date(sec * 1000).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+const fmtDate = (sec) => new Date(sec * 1000).toISOString().slice(0, 10);
 // candles are stamped with their OPEN time; a signal fills at the CLOSE, so that is the time a message names. A monthly
 // candle closes on the 1st of the next month (UTC), not 30.44 days on.
 const closeAt = (w, sec) => {
@@ -185,14 +192,16 @@ function pairLine(w, pair) {
   return null;
 }
 // liqbrk sells its half at +3R and trails the rest; the cycle sells its half in the SELL ZONE (a close at
-// 1.85 × the 200-day MA, a level that moves with the MA) and holds the rest to the Pi-Cycle top or a
-// 5-day break of the 40-week MA. The messages must say the rule of the strategy that actually fired.
+// 1.85 × the 200-day MA, a level that moves with the MA) or, on BTC since Dec 2026, by the halving clock, and
+// holds the rest to the Pi-Cycle top or a 5-day break of the 40-week MA. The messages must say the rule of the
+// strategy that actually fired.
 const isCycle = (w) => (w.strategy || 'liqbrk') === 'cycle';
 // the cycle's "N days under the 40-week MA" in the candles it is read on: days (4h and 1d are read as days), or weekly
 // or monthly closes, where the engine turns the days into bars and keeps at least 2 (5 days = 2 weekly closes)
 const cyRun = (w) => { const d = SMC.DEFAULTS.cyclePersist, ms = TF_MS[w.tf] || 864e5;
   return ms > 864e5 ? `${Math.max(2, Math.round(d * 864e5 / ms))} ${w.tf === '1M' ? 'monthly' : 'weekly'} closes` : `${d} days`; };
-const halfWhy = (w) => isCycle(w) ? 'sell zone: 1.85 × the 200-day MA' : '+3R';
+const halfWhy = (w, t) => !isCycle(w) ? '+3R' : t && t.scale && t.scale.clock
+  ? 'halving clock: a close 15% under the high of the window 16–20 months after the halving' : 'sell zone: 1.85 × the 200-day MA';
 const restRule = (w) => isCycle(w) ? `it rides to the Pi-Cycle top or ${cyRun(w)} under the 40-week MA`
   : 'stop as before, trail = close below the 1-day low';
 const WHY = { STOP: 'stop hit', TRAIL: 'trailed out below the 1-day low', 'PI-TOP': 'Pi-Cycle top',
@@ -223,15 +232,23 @@ function exitLines(w, trade, advice, open) {
     `Trail exit    close below the ${spanWord(w, q.outDays || SMC.DEFAULTS.donchOut)} low (now ${fmtPx(q.chanLow)})`];
   return [`${open ? 'Stop         ' : 'Initial stop '} ${fmtPx(trade.stop)}${stopPct(trade)}`];
 }
-// what a cycle entry still has to do: the tranche program, the exit line, BTC's state for alts
+// what a cycle entry still has to do: the tranche program, the hold (Dec 2026), the exit line, the halving clock (BTC),
+// BTC's state for alts
 function cycleLines(w, trade, advice) {
   const cy = advice && advice.cycle; if (!cy) return [];
-  const p = cy.plan || {}, out = [];
+  const p = cy.plan || {}, out = [], stop = `Stop          ${fmtPx(trade.stop)} (${p.stopMult || 0.65} × the 200-week MA)`;
   if (cy.mode === 'ACCUM') {
-    out.push(`Accumulation: buy ${Math.round(trade.frac * 100)}% of the slot now, the rest when price reclaims the`,
-      `40-week MA ≈ ${fmtPx(p.reserveTrig)} (no separate alert for that tranche)`,
-      `Stop          ${fmtPx(trade.stop)} (0.65 × the 200-week MA)`);
+    const f = Math.round(trade.frac * 100);
+    out.push(`Accumulation: buy ${f}% of the slot now${f < 80 ? `, 40% more on a recovery day under the 200-week MA ≈ ${fmtPx(p.bHi)}` : ''},`,
+      `the rest when price reclaims the 40-week MA ≈ ${fmtPx(p.reserveTrig)} (no separate alert for those tranches)`, stop);
+  } else if (cy.mode === 'HOLD' && p.holdUntil) {
+    // a value-zone program rides out bear rallies: the 40-week exit waits for BTC's close above its old all-time high
+    out.push(`Held through bear rallies until BTC closes above ${fmtPx(p.holdUntil)} (its all-time high`,
+      `before this program); from then ${cyRun(w)} under the 40-week MA ends it`, stop);
   } else out.push(`Exit          ${cyRun(w)} under the 40-week line ≈ ${fmtPx(0.97 * p.trendLine)}`);
+  const ck = cy.clock;                                      // BTC only: the window 16–20 months after a halving
+  if (ck && !trade.scale) out.push(ck.active ? `Halving clock: half is sold on a close under ${fmtPx(ck.line)} (15% under this window's high)`
+    : `Halving clock: from ${fmtDate(ck.from)} to ${fmtDate(ck.to)} half is sold on a close 15% under that window's high`);
   if (cy.btc && !cy.btc.self) out.push(cy.btc.missing ? 'BTC daily data missing — NOT gated on BTC\'s cycle'
     : `BTC: ${cy.btc.bull ? 'above' : 'below'} its 40-week MA${cy.btc.zone2 ? ', in its buy zone' : ''}`);
   return out;
@@ -293,7 +310,7 @@ function halfMessage(w, c, trade, slotLine) {
   return {
     title: `TAKE HALF ${coin} ${w.tf}${tagOf(w)}  +${pc.toFixed(1)}%`,
     body: [
-      `Sell half at ${fmtPx(trade.scale.px)} (${halfWhy(w)} reached)`,
+      `Sell half at ${fmtPx(trade.scale.px)} (${halfWhy(w, trade)} reached)`,
       `Bar closed ${fmtDay(closeAt(w, c[trade.scale.idx].time))}`,
       ``,
       `Entered ${fmtPx(trade.entry)} on ${fmtDay(closeAt(w, c[trade.entryIdx].time))}`,
@@ -305,7 +322,8 @@ function halfMessage(w, c, trade, slotLine) {
 }
 // A position the bot never announced (it was already open when the coin was added, or when the alert
 // was set up). Sent ONCE so no open trade is ever silent — framed as late, not as a fresh BUY.
-function openMessage(w, c, trade, advice, slot) {
+// `rules`: announced because a rules change made the coin long (note 4), not because the bot just found it
+function openMessage(w, c, trade, advice, slot, rules) {
   const lb = (advice && advice.lb) || {};
   const coin = w.symbol.replace(/USDT$/, '');
   const now = c[c.length - 1].close, R = trade.entry - trade.stop, inR = R > 0 ? (now - trade.entry) / R : 0;
@@ -314,8 +332,9 @@ function openMessage(w, c, trade, advice, slot) {
   const ago = hrs >= 48 ? `${Math.round(hrs / 24)} days` : `${Math.round(hrs)} hours`;
   const pc = (now / trade.entry - 1) * 100;
   return {
-    title: `OPEN TRADE ${coin} ${w.tf}${tagOf(w)}  ${pc >= 0 ? '+' : ''}${pc.toFixed(1)}% (started before this alert)`,
+    title: `OPEN TRADE ${coin} ${w.tf}${tagOf(w)}  ${pc >= 0 ? '+' : ''}${pc.toFixed(1)}% (${rules ? 'rules updated' : 'started before this alert'})`,
     body: [
+      ...(rules ? [...rulesLines(w), 'Under the old rules this coin was flat; under the new ones it is held:', ''] : []),
       ...(slot ? [slotText(slot), ''] : []),
       `${STRAT_NAME[w.strategy || 'liqbrk'] || w.strategy} has been long since ${fmtDay(closeAt(w, c[trade.entryIdx].time))} (${ago} ago)`,
       // the bot reads closed candles: on a weekly or monthly watch the last close can be weeks old, so it says so
@@ -335,22 +354,32 @@ function openMessage(w, c, trade, advice, slot) {
     tag: 'buy',
   };
 }
-// `dropped` = the old rules' position was in your book and can no longer be followed (its rules cannot be replayed)
-function rulesMessage(w, cur, dropped) {
+// what changed, in each strategy's words (the latest change of each)
+function rulesLines(w) {
+  return isCycle(w) ? ['BTC Cycle was rewritten (Dec 2026):',
+    '• a value-zone program is held through bear rallies until BTC closes above its',
+    '  old all-time high (before, the first 40-week break sold it)',
+    '• its stop is 0.5 × the 200-week MA (was 0.65 ×); the deep tranche has no floor',
+    '• no trend buys after a cycle top until BTC is back in its value zone or a year passes',
+    '• on BTC, half is sold 16–20 months after a halving, on a close 15% under that window\'s high']
+    : stratOf(w) === 'liqbrk' ? ['Liquidity Breakout no longer buys while BTC is under its 50-day MA (the "+50% in 30 days"',
+      'exception is gone), and skips a buy whose stop would be more than 25% under the entry.']
+    : [`${STRAT_NAME[stratOf(w)] || stratOf(w)}'s rules changed (see ALGORITHM.md).`];
+}
+// `dropped` = the old rules' position was in your book and can no longer be followed (its rules cannot be replayed).
+// `skip` = a position the new rules hold that got no slot (why), so it is in the journal only.
+function rulesMessage(w, cur, dropped, skip) {
   const coin = w.symbol.replace(/USDT$/, '');
   return {
     title: `Rules updated — ${coin} ${w.tf}${tagOf(w)}`,
     body: [
-      ...(isCycle(w) ? ['BTC Cycle was rebuilt (Oct 2026): a daily system, alts follow BTC\'s cycle,',
-        'and half is sold in the sell zone (1.85 × the 200-day MA).']
-        : stratOf(w) === 'liqbrk' ? ['Liquidity Breakout no longer buys while BTC is under its 50-day MA (the "+50% in 30 days"',
-          'exception is gone), and skips a buy whose stop would be more than 25% under the entry.']
-        : [`${STRAT_NAME[stratOf(w)] || stratOf(w)}'s rules changed (see ALGORITHM.md).`]),
+      ...rulesLines(w),
       '',
       cur.inPosition ? `Under the new rules this coin is LONG since ${fmtDay(closeAt(w, cur.entryTime))}.`
         : 'Under the new rules this coin is FLAT — the old rules had it long.',
       ...(dropped ? ['The bot no longer follows the old position: its exit is yours to manage. Its slot is freed.']
         : ['No trade happened just now; this only re-reads the position.']),
+      ...(skip ? [`Journal only, no slot: ${skip}.`] : []),
     ].join('\n'),
     tag: 'win',
   };
@@ -465,6 +494,17 @@ async function notify(msg) {
     return { other, recent2h: gap != null && gap >= 0 && gap <= 24 * 3600 };
   };
 
+  // the book (note 5), read before the coins: a position is filed under a journal id that no closed entry holds
+  const book = readJSON(BOOK_PATH, {});
+  const N = Math.max(1, Math.round(+book.slots || 5));
+  const journal = readJSON(JOURNAL_PATH, {});
+  const entries = Array.isArray(journal.entries) ? journal.entries : [];
+  const decisions = readJSON(DECISIONS_PATH, {}) || {};
+  const J = new Map(entries.map((e) => [e.id, e]));
+  // liqbrk keeps SYMBOL|tf|entryBar (every existing entry and answer uses it); the other strategies add their name,
+  // so two strategies entering one coin on the same candle never share a journal entry or an answer
+  const natId = (w, c, t) => `${w.symbol}|${w.tf}|${c[t.entryIdx].time}` + (stratOf(w) === 'liqbrk' ? '' : `|${stratOf(w)}`);
+
   // Signals found while reading the coins. Nothing is sent from inside the loop: slots are handed out
   // only after every coin has been read, so exits free their slots first and competing BUYs are ranked.
   const queue = [], openNow = [];
@@ -523,6 +563,18 @@ async function notify(msg) {
       // with the old position found in its own rules' replay, the normal branches below handle it (holding, half,
       // sell); the re-baseline branch is for everything else
       const rulesChanged = prev && prev.rules !== rulesOf(strat) && !legTrade;
+      // the journal id of the open position (note 4): kept from state while it lasts; a new one whose natural id already
+      // belongs to a CLOSED or dropped entry (the same entry candle, sold under earlier rules: BTC's Mar 2026 cycle program,
+      // sold in Nov 2026 and held under the Dec 2026 rules) gets |2, |3…, so its SELL can never overwrite that record
+      const sameOpen = !!(open && prev && prev.inPosition && prev.entryTime === cur.entryTime);
+      if (sameOpen && prev.jid) cur.jid = prev.jid;
+      else if (open && !sameOpen) {
+        const nat = natId(w, c, open), e0 = J.get(nat);
+        if (e0 && (e0.status === 'closed' || e0.status === 'dropped')) { let k = 2; while (J.has(`${nat}|${k}`)) k++; cur.jid = `${nat}|${k}`; }
+      }
+      // a closed trade is filed where its position was: the stored id when it is that position
+      const jidOf = (t) => !t ? undefined : t === open ? cur.jid
+        : prev && prev.jid && c[t.entryIdx].time === prev.entryTime ? prev.jid : undefined;
       if (legTrade) console.log(`${key}: position from ${fmtDay(closeAt(w, prev.entryTime))} was opened under earlier rules — ${legOpen ? 'still managed by them' : 'it has closed, the current rules take over'}`);
       // "fresh" = entered on a candle that closed after the previous persisted run, i.e. a signal no run
       // has been able to report yet. `noted` = this exact position has been journaled (BUY or OPEN TRADE).
@@ -535,7 +587,7 @@ async function notify(msg) {
         for (let j = Math.max(0, i - 5); j <= i; j++) { sum += c[j].volume || 0; k++; }
         return sum > 0 ? (c[i].volume || 0) / (sum / k) : 1; };
       const ctx = { w, c, key, advice: res.advice };
-      const ev = (kind, trade, extra) => queue.push({ kind, trade, strength: trade ? strengthOf(trade) : 0, ...ctx, ...extra });
+      const ev = (kind, trade, extra) => queue.push({ kind, trade, jid: jidOf(trade), strength: trade ? strengthOf(trade) : 0, ...ctx, ...extra });
 
       // A STALE entry is as bad as no entry. Drop a coin from the watchlist, re-add it a month
       // later, and its old state is still here — comparing against it would announce a trade that
@@ -547,9 +599,12 @@ async function notify(msg) {
       const stale = prev && (cur.lastBar - prev.lastBar) > (w.tf === '1M' ? 31 : 7) * 86400;
 
       if (prev && !stale && rulesChanged) {
-        // note 4: re-read under the new rules; speak only if long/flat actually changed
+        // note 4: re-read under the new rules; speak only if the position changed. An old position the new rules don't
+        // hold is released ('rules'); one the new rules hold that the old ones didn't is announced like a first sighting
+        // (a fresh entry as a BUY, an older one as OPEN TRADE marked as a rules change), through the book's slot rules.
         console.log(`${key}: rules changed — re-baselined (${cur.inPosition ? 'long' : 'flat'} under the new rules)`);
-        if (prev.inPosition !== cur.inPosition) { ev('rules', null, { cur, prev }); if (cur.inPosition) noted = true; }
+        if (prev.inPosition && !sameOpen) ev('rules', null, { cur, prev });
+        if (open && !sameOpen) { if (isFresh(open)) ev('buy', open); else ev('open', open, { rules: true }); noted = true; }
       } else if (!prev || stale) {
         // First sighting. History stays quiet (no SELL for a trade that closed before you watched),
         // but an OPEN position is always journaled: a FRESH entry as a normal BUY (add a coin at 10:30,
@@ -583,11 +638,11 @@ async function notify(msg) {
       } else {
         console.log(`${key}: no change (${cur.inPosition ? 'holding' : 'flat'})`);
       }
-      if (open) openNow.push({ ...ctx, trade: open });
+      if (open) openNow.push({ ...ctx, trade: open, jid: cur.jid });
       cur.noted = noted;
       if (!prev || stale || rulesChanged || prev.inPosition !== cur.inPosition || prev.entryTime !== cur.entryTime
           || !!prev.scaled !== cur.scaled || prev.lastBar !== cur.lastBar || !!prev.noted !== noted
-          || prev.rules !== cur.rules || (prev.legacy || null) !== (cur.legacy || null)) {
+          || prev.rules !== cur.rules || (prev.legacy || null) !== (cur.legacy || null) || (prev.jid || null) !== (cur.jid || null)) {
         state[key] = cur; changed = true;
       }
     } catch (e) {
@@ -597,20 +652,13 @@ async function notify(msg) {
   }
 
   // ---------- the trading book: slots, journal, your answers (note 5) ----------
-  const book = readJSON(BOOK_PATH, {});
-  const N = Math.max(1, Math.round(+book.slots || 5));
-  const journal = readJSON(JOURNAL_PATH, {});
-  const entries = Array.isArray(journal.entries) ? journal.entries : [];
-  const decisions = readJSON(DECISIONS_PATH, {}) || {};
-  const J = new Map(entries.map((e) => [e.id, e]));
   let jChanged = false;
   const answer = (e) => (decisions[e.id] && decisions[e.id].d) || null;
   // held = Taken, or alerted and not answered yet (never over-allocates while you are away)
   const holds = (e) => (e.status === 'open' || e.status === 'half') && (answer(e) === 'taken' || (e.alerted && !answer(e)));
   const used = () => [...J.values()].filter(holds).length;
-  // liqbrk keeps SYMBOL|tf|entryBar (every existing entry and answer uses it); the other strategies add their name,
-  // so two strategies entering one coin on the same candle never share a journal entry or an answer
-  const idOf = (x) => `${x.w.symbol}|${x.w.tf}|${x.c[x.trade.entryIdx].time}` + (stratOf(x.w) === 'liqbrk' ? '' : `|${stratOf(x.w)}`);
+  // the position's journal id: the one kept in state (note 4), else its natural id
+  const idOf = (x) => x.jid || natId(x.w, x.c, x.trade);
   const newEntry = (x, late) => ({ id: idOf(x), symbol: x.w.symbol, tf: x.w.tf, strategy: x.w.strategy || 'liqbrk',
     signalTime: closeAt(x.w, x.c[x.trade.entryIdx].time), entry: x.trade.entry, stop: x.trade.stop,
     tp: x.trade.scaleTarget || x.trade.tp || null, status: 'open', scale: null, late: !!late, alerted: false, skip: null,
@@ -648,8 +696,9 @@ async function notify(msg) {
   //    like a coin removed from the watchlist, and say so if it was in your book.
   for (const x of queue.filter((q) => q.kind === 'rules')) {
     let dropped = false;
-    if (x.prev && x.prev.inPosition && !x.cur.inPosition) {
-      const e = J.get(`${x.w.symbol}|${x.w.tf}|${x.prev.entryTime}` + (stratOf(x.w) === 'liqbrk' ? '' : `|${stratOf(x.w)}`));
+    // queued only when the new rules do not hold the old position (flat, or long from another candle)
+    if (x.prev && x.prev.inPosition) {
+      const e = J.get(x.prev.jid || `${x.w.symbol}|${x.w.tf}|${x.prev.entryTime}` + (stratOf(x.w) === 'liqbrk' ? '' : `|${stratOf(x.w)}`));
       if (e && (e.status === 'open' || e.status === 'half')) {
         dropped = holds(e);
         Object.assign(e, { status: 'dropped', why: 'rules changed', exitTime: Math.floor(Date.now() / 1000) }); jChanged = true;
@@ -674,11 +723,13 @@ async function notify(msg) {
         // BTC's regime is its 200-day MA; monthly candles are too few for the read (liqbrk's warm-up), so weekly stands in
         if (!(x.w.tf in regimeByTf)) regimeByTf[x.w.tf] = await btcRegime(x.w.tf === '1M' ? '1w' : x.w.tf);
         await notify(buyMessage(x.w, x.c, t, x.advice, regimeByTf[x.w.tf], pairOf(x.w, x.c[t.entryIdx].time), slot));
-      } else await notify(openMessage(x.w, x.c, t, x.advice, slot));
+      } else await notify(openMessage(x.w, x.c, t, x.advice, slot, x.rules));
       alerts++;
     } else {
       e.skip = free <= 0 ? 'no free slot' : hasStop(t) ? 'already past 1R when first seen' : 'above the entry with no stop in effect when first seen';
       console.log(`${x.key}: ${x.kind.toUpperCase()} — journal only (${e.skip}; ${inUse()})`);
+      // a rules change is always said once, even when its position gets no slot
+      if (x.rules) { await notify(rulesMessage(x.w, { inPosition: true, entryTime: x.c[t.entryIdx].time }, false, e.skip)); alerts++; }
     }
   }
   // 4) a position bought AND half-sold between two runs: its TAKE HALF follows its BUY
