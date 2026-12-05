@@ -12,7 +12,7 @@
     "inPosition": false,
     "entryTime": null,
     "scaled": false,
-    "lastBar": 1796457600,
+    "lastBar": 1796486400,
     "rules": "liqbrk-2026-11-btc50-maxstop25-scale3R",
     "lastEntry": 1788436800,
     "noted": false
@@ -201,7 +201,7 @@
     "inPosition": false,
     "entryTime": null,
     "scaled": false,
-    "lastBar": 1796457600,
+    "lastBar": 1796486400,
     "rules": "liqbrk-2026-11-btc50-maxstop25-scale3R",
     "lastEntry": 1789473600,
     "noted": false
@@ -639,7 +639,7 @@
     "noted": false
   },
   "_meta": {
-    "lastRun": 1796478657
+    "lastRun": 1796506562
   },
   "1INCHUSDT|4h|liqbrk": {
     "inPosition": false,
@@ -915,7 +915,7 @@
     "inPosition": false,
     "entryTime": null,
     "scaled": false,
-    "lastBar": 1796457600,
+    "lastBar": 1796486400,
     "rules": "donch",
     "lastEntry": 1787342400,
     "noted": false
@@ -1016,7 +1016,7 @@
     "inPosition": false,
     "entryTime": null,
     "scaled": false,
-    "lastBar": 1796457600,
+    "lastBar": 1796486400,
     "rules": "tsmom",
     "lastEntry": 1787529600,
     "noted": false
@@ -1052,7 +1052,7 @@
     "inPosition": false,
     "entryTime": null,
     "scaled": false,
-    "lastBar": 1796472000,
+    "lastBar": 1796500800,
     "rules": "liqbrk-2026-11-btc50-maxstop25-scale3R",
     "lastEntry": 1791680400,
     "noted": false
@@ -1061,7 +1061,7 @@
     "inPosition": false,
     "entryTime": null,
     "scaled": false,
-    "lastBar": 1796472000,
+    "lastBar": 1796500800,
     "rules": "liqbrk-2026-11-btc50-maxstop25-scale3R",
     "lastEntry": 1791129600,
     "noted": false
@@ -1070,7 +1070,7 @@
     "inPosition": false,
     "entryTime": null,
     "scaled": false,
-    "lastBar": 1796457600,
+    "lastBar": 1796486400,
     "rules": "donch",
     "lastEntry": 1787140800,
     "noted": false
@@ -1079,7 +1079,7 @@
     "inPosition": false,
     "entryTime": null,
     "scaled": false,
-    "lastBar": 1796457600,
+    "lastBar": 1796486400,
     "rules": "donch",
     "lastEntry": 1787068800,
     "noted": false
