@@ -12,7 +12,7 @@
     "inPosition": false,
     "entryTime": null,
     "scaled": false,
-    "lastBar": 1796486400,
+    "lastBar": 1796500800,
     "rules": "liqbrk-2026-11-btc50-maxstop25-scale3R",
     "lastEntry": 1788436800,
     "noted": false
@@ -201,7 +201,7 @@
     "inPosition": false,
     "entryTime": null,
     "scaled": false,
-    "lastBar": 1796486400,
+    "lastBar": 1796500800,
     "rules": "liqbrk-2026-11-btc50-maxstop25-scale3R",
     "lastEntry": 1789473600,
     "noted": false
@@ -639,7 +639,7 @@
     "noted": false
   },
   "_meta": {
-    "lastRun": 1796506562
+    "lastRun": 1796524909
   },
   "1INCHUSDT|4h|liqbrk": {
     "inPosition": false,
@@ -915,7 +915,7 @@
     "inPosition": false,
     "entryTime": null,
     "scaled": false,
-    "lastBar": 1796486400,
+    "lastBar": 1796500800,
     "rules": "donch",
     "lastEntry": 1787342400,
     "noted": false
@@ -987,7 +987,7 @@
     "inPosition": true,
     "entryTime": 1772654400,
     "scaled": false,
-    "lastBar": 1796414400,
+    "lastBar": 1796500800,
     "rules": "cycle-2026-12-hold-wait-deep-clock",
     "lastEntry": 1772654400,
     "jid": "BTCUSDT|4h|1772654400|cycle|2",
@@ -997,26 +997,26 @@
     "inPosition": true,
     "entryTime": 1772582400,
     "scaled": false,
-    "lastBar": 1796342400,
+    "lastBar": 1796428800,
     "rules": "cycle-2026-12-hold-wait-deep-clock",
     "lastEntry": 1772582400,
     "jid": "BTCUSDT|1d|1772582400|cycle|2",
     "noted": true
   },
   "ETHUSDT|1d|cycle": {
-    "inPosition": true,
-    "entryTime": 1796256000,
+    "inPosition": false,
+    "entryTime": null,
     "scaled": false,
-    "lastBar": 1796342400,
+    "lastBar": 1796428800,
     "rules": "cycle-2026-12-hold-wait-deep-clock",
     "lastEntry": 1796256000,
-    "noted": true
+    "noted": false
   },
   "PAXGUSDT|4h|tsmom": {
     "inPosition": false,
     "entryTime": null,
     "scaled": false,
-    "lastBar": 1796486400,
+    "lastBar": 1796500800,
     "rules": "tsmom",
     "lastEntry": 1787529600,
     "noted": false
@@ -1025,7 +1025,7 @@
     "inPosition": false,
     "entryTime": null,
     "scaled": false,
-    "lastBar": 1796342400,
+    "lastBar": 1796428800,
     "rules": "tsmom",
     "lastEntry": 1787443200,
     "noted": false
@@ -1034,7 +1034,7 @@
     "inPosition": false,
     "entryTime": null,
     "scaled": false,
-    "lastBar": 1796342400,
+    "lastBar": 1796428800,
     "rules": "donch",
     "lastEntry": 1786320000,
     "noted": false
@@ -1052,7 +1052,7 @@
     "inPosition": false,
     "entryTime": null,
     "scaled": false,
-    "lastBar": 1796500800,
+    "lastBar": 1796518800,
     "rules": "liqbrk-2026-11-btc50-maxstop25-scale3R",
     "lastEntry": 1791680400,
     "noted": false
@@ -1061,7 +1061,7 @@
     "inPosition": false,
     "entryTime": null,
     "scaled": false,
-    "lastBar": 1796500800,
+    "lastBar": 1796518800,
     "rules": "liqbrk-2026-11-btc50-maxstop25-scale3R",
     "lastEntry": 1791129600,
     "noted": false
@@ -1070,7 +1070,7 @@
     "inPosition": false,
     "entryTime": null,
     "scaled": false,
-    "lastBar": 1796486400,
+    "lastBar": 1796500800,
     "rules": "donch",
     "lastEntry": 1787140800,
     "noted": false
@@ -1079,7 +1079,7 @@
     "inPosition": false,
     "entryTime": null,
     "scaled": false,
-    "lastBar": 1796486400,
+    "lastBar": 1796500800,
     "rules": "donch",
     "lastEntry": 1787068800,
     "noted": false
