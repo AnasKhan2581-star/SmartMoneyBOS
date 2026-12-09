@@ -639,7 +639,7 @@
     "noted": false
   },
   "_meta": {
-    "lastRun": 1796832160
+    "lastRun": 1796844027
   },
   "1INCHUSDT|4h|liqbrk": {
     "inPosition": false,
@@ -1052,7 +1052,7 @@
     "inPosition": false,
     "entryTime": null,
     "scaled": false,
-    "lastBar": 1796828400,
+    "lastBar": 1796839200,
     "rules": "liqbrk-2026-11-btc50-maxstop25-scale3R",
     "lastEntry": 1791680400,
     "noted": false
@@ -1061,7 +1061,7 @@
     "inPosition": false,
     "entryTime": null,
     "scaled": false,
-    "lastBar": 1796828400,
+    "lastBar": 1796839200,
     "rules": "liqbrk-2026-11-btc50-maxstop25-scale3R",
     "lastEntry": 1791129600,
     "noted": false
